@@ -1,9 +1,14 @@
 ---
 name: yp-orchestrator
-description: Use whenever the user asks to spawn workers, run agents in parallel, fan work out, process a batch of tickets/bugs/files "N at a time", or "one worker per X" with a table reported back. Also for supervising, reading or messaging running agent panes. Works on cmux, Herdr or plain tmux - detects which. Applies whenever CMUX_PANEL_ID or HERDR_ENV is set.
+description: ONLY use when the user explicitly invokes /yp-orchestrator, or names yp-orchestrator in their request. Do NOT use this skill on your own judgement, and do NOT trigger it merely because a request mentions spawning workers, parallel agents, fanning work out, batches of tickets or panes. Without that explicit invocation, handle the request normally. Once invoked: fans work out to visible agent panes on cmux, Herdr or plain tmux.
 ---
 
 # yp-orchestrator
+
+**Invocation:** this skill runs only when the user asks for it by name
+(`/yp-orchestrator`). It does not self-trigger on words like "parallel",
+"workers" or "fan out". If you reached it any other way, stop and handle the
+request normally.
 
 Workers are real panes the user can see, watch and type into. Each is a separate
 `claude` process with its own context.
@@ -114,7 +119,7 @@ short and plain, skip the file and inline it:
 
 ```sh
 cmux new-pane --direction right --focus false \
-  --command "claude $WFLAGS 'BL-1234: <one-line symptom>. Find the cause in ~/src/foo, name the file:line and the fix, then report with cmux agent message \"<orch>\" \"BL-1234: ...\". Read-only.'"
+  --command "claude 'BL-1234: <one-line symptom>. Find the cause in ~/src/foo, name the file:line and the fix, then report with cmux agent message \"<orch>\" \"BL-1234: ...\". Read-only.' $WFLAGS"
 ```
 
 When you do write a file, paste only the part of the ticket that matters. The
@@ -200,7 +205,7 @@ instead: print the answer as the LAST thing in the pane, starting with the line
 Default worker flags, overridden per task:
 
 ```sh
-WFLAGS='--model sonnet --strict-mcp-config --tools Read,Grep,Glob'
+WFLAGS='--model sonnet --strict-mcp-config --tools Read,Grep,Glob,Bash'
 ```
 
 `--strict-mcp-config` drops every MCP server (Atlassian, GitHub, memory). That
@@ -208,19 +213,44 @@ is startup time plus a large tool-definition prefix on every single turn, and a
 worker needs none of it once the task file carries the prefetched text. Add back
 the one server a worker truly needs with `--mcp-config`, not all of them.
 
+**Put the prompt before the flags.** `--tools` is variadic, so a prompt written
+after it is swallowed as a tool name and the worker dies at startup with
+`"<your prompt>..." was read as a value of --tools`. Either order below works,
+and prompt-first is what the examples use because it survives every backend:
+
+```sh
+claude "<prompt>" --model sonnet --tools "Read,Grep,Glob,Bash"   # prompt first
+claude --model sonnet --tools "Read,Grep,Glob,Bash" -- "<prompt>" # or after --
+```
+
+Both verified. A pane that dies this way looks like a pane that never booted,
+which is what the 30-second boot check in §5 is for.
+
 `--tools` is how read-only is **enforced** rather than requested. A worker
 without the `Write` tool cannot create a stray result file, cannot edit code and
 cannot commit, however loosely its brief is worded. Pick the set per task:
 
 | Worker | `--tools` |
 |---|---|
-| triage, review, research | `Read,Grep,Glob` |
-| the same, needing git history or a test run | `Read,Grep,Glob,Bash` |
+| triage, review, research (reports by message) | `Read,Grep,Glob,Bash` |
+| the same, where you read the pane instead | `Read,Grep,Glob` |
 | writing an artifact (HLD, plan, patch) | `Read,Grep,Glob,Bash,Write,Edit` |
 | any worker that must invoke a skill | add `Skill` |
 
-`Bash` is a write channel (`echo > file`), so leave it out of a worker that has
-no business touching the disk.
+**`Bash` and the report channel are linked.** `cmux agent message` is a shell
+command, so a worker with no `Bash` cannot report, it can only print into its
+pane for you to read. Pick the pair deliberately:
+
+- `Read,Grep,Glob,Bash` + push reporting. The default. The worker messages you
+  when it is done.
+- `Read,Grep,Glob` + pull reporting. Strictest: no shell at all, so no `echo >
+  file` back door either. The brief must then end with "print your answer as the
+  last thing in this pane", and you collect it with `read-screen`. This is also
+  the only mode that works for a worker you genuinely do not trust with a shell.
+
+Either way `Write` and `Edit` stay out, which is what stops stray result files.
+A worker with `Bash` can still write a file if it insists; it is a much smaller
+hole than handing it `Write`, not a closed one.
 
 ### Assigning a skill to a worker
 
@@ -248,7 +278,7 @@ triage workers do better without the temptation.
 ```sh
 spawn_cmux() {  # $1=id  $2=cwd  $3=right|down  $4=extra flags
   cmux new-pane --direction "$3" --focus false \
-    --command "claude $WFLAGS $4 \"Read TASK-$1.md and carry it out.\"" \
+    --command "claude \"Read TASK-$1.md and carry it out.\" $WFLAGS $4" \
     | grep -o 'pane:[0-9]*'
 }
 ```
@@ -289,8 +319,8 @@ no `--cwd`, so set the directory on the split:
 spawn_herdr() {  # $1=id  $2=cwd  $3=right|down  $4=extra flags
   P=$(herdr pane split --current --direction "$3" --cwd "$2" --no-focus \
       | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["pane"]["pane_id"])')
-  herdr agent start "w-$1" --kind claude --pane "$P" -- $WFLAGS $4 \
-    "Read TASK-$1.md and carry it out."
+  herdr agent start "w-$1" --kind claude --pane "$P" -- \
+    "Read TASK-$1.md and carry it out." $WFLAGS $4
 }
 ```
 
@@ -300,7 +330,7 @@ so `w-<id>` lowercased. Split leaves focus unchanged by default.
 ### tmux
 
 ```sh
-tmux split-window -d -h -c "$cwd" "claude $WFLAGS $extra 'Read TASK-$id.md and carry it out.'"
+tmux split-window -d -h -c "$cwd" "claude 'Read TASK-$id.md and carry it out.' $WFLAGS $extra"
 tmux select-layout tiled
 ```
 
