@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "yp-orchestrator",
+  "description": "Fan work out to visible agent panes you can watch and steer, on cmux, Herdr or tmux.",
+  "owner": {
+    "name": "Yuvaraj Peddi",
+    "url": "https://github.com/theyuvaraaj"
+  },
+  "plugins": [
+    {
+      "name": "yp-orchestrator",
+      "description": "One worker per task in a real pane. Sized briefs, enforced read-only, status-aware supervision, verified findings.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}

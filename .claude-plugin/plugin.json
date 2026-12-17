@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "yp-orchestrator",
+  "version": "0.1.0",
+  "description": "Fan work out to visible agent panes you can watch and steer. Backend-agnostic: cmux, Herdr or plain tmux.",
+  "author": {
+    "name": "Yuvaraj Peddi",
+    "url": "https://github.com/theyuvaraaj"
+  },
+  "homepage": "https://github.com/theyuvaraaj/yp-orchestrator",
+  "repository": "https://github.com/theyuvaraaj/yp-orchestrator",
+  "license": "MIT",
+  "keywords": ["orchestrator", "parallel", "subagents", "cmux", "herdr", "tmux", "fan-out", "skill"]
+}
